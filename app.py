@@ -48,7 +48,10 @@ def engine_session():
     finally:
         try:
             if engine is not None:
-                engine.close()
+                try:
+                    engine.quit()
+                except (chess.engine.EngineError, TimeoutError, OSError):
+                    engine.close()
         finally:
             SLOTS.release()
 
@@ -59,7 +62,10 @@ def replay(moves):
     for uci in moves:
         if not isinstance(uci, str) or len(uci) not in (4,5) or board.is_game_over(claim_draw=True):
             raise ValueError("Invalid game history.")
-        board.push_uci(uci)
+        move = chess.Move.from_uci(uci)
+        if move not in board.legal_moves:
+            raise ValueError("Illegal move in game history.")
+        board.push(move)
     return board
 
 def history_san(board):
