@@ -26,10 +26,10 @@ function renderLesson(){
   if(!coaching){text($("lesson-summary"),"Coaching paused. Turn it on whenever you want help.");panel.hidden=true;return;}
   if(lessonLoading)text($("lesson-summary"),"Analyzing this move… You can return to the game at any time.");
   else if(coachPending&&!hints.length)text($("lesson-summary"),"Checking your last move and calculating the next suggestions…");
-  else if(feedback)text($("lesson-summary"),feedback.label+" · "+feedback.played.san+". "+feedback.message);
-  else text($("lesson-summary"),"Pick a recommendation to see what it does and explore the continuation.");
+  else if(feedback)text($("lesson-summary"),feedback.label+" · "+feedback.played.san+". "+feedback.message+(hints[0]?" Next idea: "+hints[0].san+". "+(hints[0].explanation||""):""));
+  else text($("lesson-summary"),hints[0]?"Suggested move: "+hints[0].san+". "+(hints[0].explanation||"Explore this move to see the continuation."):"Pick a recommendation to see what it does and explore the continuation.");
   if(!lesson&&canMove()){
-    for(const [i,m] of hints.entries()){const b=node("button","lesson-choice", (i===0?"★ ":"")+m.san+" · "+score(m));b.onclick=()=>openLesson(m,state);box.append(b);}
+    for(const [i,m] of (settings.hints?hints:[]).entries()){const b=node("button","lesson-choice", (i===0?"★ ":"")+m.san+" · "+score(m));b.onclick=()=>openLesson(m,state);box.append(b);}
     if(selected){for(const m of state.legal.filter(x=>x.from===selected)){if(hints.some(h=>h.uci===m.uci))continue;const b=node("button","lesson-choice","Explore "+m.san);b.onclick=()=>inspectLesson(m);box.append(b);}}
     if(feedback?.best?.steps&&Array.isArray(feedback.before)){const b=node("button","lesson-choice","Review best alternative: "+feedback.best.san);b.onclick=()=>openPrevious(feedback);box.append(b);}
   }
@@ -126,7 +126,7 @@ function drawBoard(){
       if(target)b.classList.add("target",...(piece?["capture"]:[]));
       if(piece){
         const art=makePiece(piece);b.append(art);
-        if(changed&&last.slice(2,4)===sq&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        if(changed&&last.slice(2,4)===sq&&typeof art.animate==="function"&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
           const a=coords(last.slice(0,2)),z=coords(sq);
           art.animate([{transform:"translate("+((a[0]-z[0])*116.28)+"%,"+((a[1]-z[1])*116.28)+"%)",zIndex:9},{transform:"translate(0,0)"}],{duration:155,easing:"cubic-bezier(.2,.7,.25,1)"});
           b.classList.add("moving-square");
@@ -158,12 +158,12 @@ function selectSquare(sq){
 function showArrow(m){
   if(!canMove())return;
   arrow=m;drawArrow();
-  const v=$("variation");v.hidden=false;text(v,m.explanation?m.explanation+" Possible line: "+m.line:m.line?"Possible continuation: "+m.line:"Legal move: "+m.san);if(m.explanation)speak(m.explanation);
+  const v=$("variation");v.hidden=false;text(v,m.explanation?m.explanation+" Possible line: "+m.line:m.line?"Possible continuation: "+m.line:"Legal move: "+m.san);if(m.explanation&&coaching)speak(m.explanation);
   renderHints();renderFocus();renderLesson();
 }
 function renderHints(){
   const container=$("hints");container.replaceChildren();
-  if(!settings.hints){container.append(node("p","muted","Hints are hidden. Trust your own calculation."));return;}
+  if(!settings.hints||!coaching){container.append(node("p","muted","Hints are hidden. Trust your own calculation."));return;}
   if(!hints.length){container.append(node("p","muted",state?.result?"Game finished.":"Suggestions will appear when the coach is ready."));return;}
   hints.forEach((m,i)=>{
     const b=node("button","hint"+(arrow?.uci===m.uci?" chosen":""));
@@ -192,9 +192,9 @@ function renderFocus(){
   else if(reviewPosition){title="Move "+ply+" of "+state.history.length;msg=(view.san.at(-1)||"Starting position")+". Tap Forward to return to the live game.";}
   else if(state?.result){title="Game over · "+state.result;msg=state.reason+(feedback?" · "+feedback.message:"");}
   else if(arrow){title="Try "+arrow.san;msg=arrow.explanation|| (arrow.line?"Possible line: "+arrow.line:"Move your "+arrow.piece+" from "+arrow.from+" to "+arrow.to+".");}
-  else if(coachPending){title=(state?.turn==="black"?"Black":"White")+" to move";msg="Your coach is reviewing the last move. You can keep playing.";} 
-  else if(coaching&&feedback){title=feedback.label+" · "+feedback.played.san;msg=feedback.message+(feedback.best&&feedback.best.uci!==feedback.played.uci?" Best: "+feedback.best.san+".":"")+" "+(state?.turn==="black"?"Black":"White")+" to move.";}
-  else if(state){title=(state.turn==="black"?"Black":"White")+" to move";}
+  else if(coaching&&coachPending){title=(state?.turn==="black"?"Black":"White")+" to move";msg="Your coach is reviewing the last move. You can keep playing.";} 
+  else if(coaching&&feedback){title=feedback.label+" · "+feedback.played.san;msg=feedback.message+(hints[0]?" Next: "+hints[0].san+". "+(hints[0].explanation||""):" "+(state?.turn==="black"?"Black":"White")+" to move.");}
+  else if(state){title=(state.turn==="black"?"Black":"White")+" to move";if(coaching&&hints[0])msg="Consider "+hints[0].san+". "+(hints[0].explanation||"");}
   text($("coach-title"),title);text($("coach-message"),msg);
   $("focus-hint").disabled=!canMove();
   $("focus-back").disabled=!state||busy||reviewing||ply<=0;
@@ -289,7 +289,7 @@ async function backgroundCoach(before,m,after,epoch,sequence){
     if(!reviews.some(r=>r.ply===review.ply))reviews.push(review);
     reviews.sort((a,b)=>a.ply-b.ply);
     feedback=reviews.at(-1)||null;
-    if(sequence===coachEpoch&&coaching&&!busy){speak(review.label+". "+review.message);if(["Mistake","Blunder"].includes(review.label))sfx("bad");else if(review.label==="Best move")sfx("good");}
+    if(sequence===coachEpoch&&coaching&&!busy){speak(review.label+". "+review.message+(settings.hints&&data.hints?.[0]?" Next, consider "+data.hints[0].san+". "+(data.hints[0].explanation||""):""));if(["Mistake","Blunder"].includes(review.label))sfx("bad");else if(review.label==="Best move")sfx("good");}
     if(sequence===coachEpoch && state?.history.join(" ")===after.history.join(" ") && settings.hints)hints=data.hints||[];
     save();
   }catch(e){
@@ -361,6 +361,7 @@ $("focus-forward").onclick=()=>browsePly(1);
 $("focus-flip").onclick=()=>$("flip").click();
 $("focus-hint").onclick=async()=>{
   if(!canMove())return;
+  if(!coaching){coaching=true;persistAudio();renderLesson();}
   if(!settings.hints){settings.hints=true;$("hints-toggle").checked=true;}
   if(!hints.length){
     if(coachPending){text($("coach-message"),"The coach is preparing hints. You can still make a move.");return;}
