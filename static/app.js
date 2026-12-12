@@ -139,9 +139,10 @@ function payload(history){return {history,color:settings.color,level:settings.le
 function load(history,apply=()=>{}){return requestGame("/api/position",payload(history),apply);}
 function play(m){if(!canMove())return;requestGame("/api/move",{...payload(state.history),move:m.uci},data=>{feedback={...data.feedback,ply:data.position.history.length};reviews.push(feedback);});}
 $("new").onclick=()=>{
+  if(busy)return;
   if(state?.history.length&&!confirm("Start a new game? Your current game will be replaced."))return;
-  const previous={...settings};settings.color=$("color").value;settings.level=$("level").value;
-  flipped=settings.color==="black";load([],()=>{reviews=[];feedback=null;});
+  const next={...settings,color:$("color").value,level:$("level").value};
+  requestGame("/api/position",{history:[],...next},()=>{settings=next;flipped=settings.color==="black";reviews=[];feedback=null;});
 };
 $("undo").onclick=()=>{if(!state||busy)return;const history=state.history.slice(0,-(state.result&&state.history.length%2===(settings.color==="white"?1:0)?1:2));load(history,()=>{reviews=reviews.filter(r=>r.ply<=history.length);feedback=reviews.at(-1)||null;});};
 $("flip").onclick=()=>{flipped=!flipped;drawBoard();};
