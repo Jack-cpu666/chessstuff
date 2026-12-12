@@ -5,6 +5,16 @@ const files="abcdefgh";
 let state=null,hints=[],feedback=null,reviews=[],selected=null,arrow=null,flipped=false,busy=false,retryAction=null;
 let settings={color:"white",level:"starter",hints:true};
 let promotionMoves=[];
+let focusMode=false, reviewPosition=null, reviewing=false, hintIndex=-1;
+const pieceShapes={
+ p:`<circle cx="50" cy="23" r="12"/><path d="M40 34Q33 40 40 45H44Q42 57 31 65L26 78H74L69 65Q58 57 56 45H60Q67 40 60 34Z"/>`,
+ n:`<path d="M27 78Q25 62 40 52L47 44 35 48 27 43 19 44 15 37 31 21 40 9 47 18Q70 17 77 40Q82 57 72 78Z"/><path class="detail" d="M49 25Q66 32 65 47M25 36L29 34"/><circle class="detail-fill" cx="40" cy="29" r="2.5"/>`,
+ b:`<path d="M50 8C36 19 28 30 28 42Q28 55 41 60L35 68 29 78H71L65 68 59 60Q72 55 72 42C72 30 64 19 50 8Z"/><circle cx="50" cy="10" r="6"/><path class="detail" d="M55 22L44 42"/><path class="detail" d="M39 62H61"/>`,
+ r:`<path d="M22 15H36V26H43V15H57V26H64V15H78V35L68 43 64 66 74 78H26L36 66 32 43 22 35Z"/><path class="detail" d="M32 43H68M36 65H64M25 34H75"/>`,
+ q:`<path d="M19 25L35 43 37 17 50 40 63 17 65 43 81 25 70 58 65 68 73 78H27L35 68 30 58Z"/><circle cx="18" cy="21" r="6"/><circle cx="37" cy="13" r="6"/><circle cx="50" cy="10" r="6"/><circle cx="63" cy="13" r="6"/><circle cx="82" cy="21" r="6"/><path class="detail" d="M31 57H69M35 67H65"/>`,
+ k:`<path d="M46 7H54V17H65V25H54V36H46V25H35V17H46Z"/><path d="M50 40Q35 21 23 35Q10 49 31 62L36 68 27 78H73L64 68 69 62Q90 49 77 35Q65 21 50 40Z"/><path class="detail" d="M50 41V61M36 67H64"/><path class="detail" d="M31 43Q39 40 44 50M69 43Q61 40 56 50"/>`
+};
+function makePiece(piece){const el=document.createElementNS("http://www.w3.org/2000/svg","svg");el.setAttribute("viewBox","0 0 100 100");el.setAttribute("class","piece-art "+(piece===piece.toUpperCase()?"white":"black"));el.setAttribute("aria-hidden","true");el.innerHTML=pieceShapes[piece.toLowerCase()]+`<path d="M27 77H73Q80 77 80 86V91H20V86Q20 77 27 77Z"/><path class="detail" d="M24 85H76"/>`;return el;}
 const STORE="chess-academy-v1";
 function restore(){
   try{
@@ -22,7 +32,7 @@ function text(el,value){el.textContent=value;}
 function node(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e;}
 function status(msg,error=false){text($("status"),msg);$("status").classList.toggle("error",error);}
 function score(l){if(!l)return "—";if(l.mate!==null)return (l.mate<0?"−":"+")+"M"+Math.abs(l.mate);return (l.cp>=0?"+":"")+(l.cp/100).toFixed(2);}
-function canMove(){return state&&!busy&&!state.result&&state.turn===settings.color;}
+function canMove(){return state&&!busy&&!reviewing&&!reviewPosition&&!state.result&&state.turn===settings.color;}
 function coords(sq){const x=files.indexOf(sq[0]), y=8-Number(sq[1]);return flipped?[7-x,7-y]:[x,y];}
 function drawArrow(){
   const g=$("arrow-layer");g.replaceChildren();
@@ -35,20 +45,21 @@ function drawArrow(){
 }
 function drawBoard(){
   const board=$("board");board.replaceChildren();
-  const last=state?.history.at(-1)||"";
+  const view=reviewPosition||state;
+  const last=view?.history.at(-1)||"";
   for(let row=0;row<8;row++){
     for(let col=0;col<8;col++){
       const f=flipped?7-col:col,r=flipped?row+1:8-row,sq=files[f]+r;
-      const piece=state?.pieces[sq];
+      const piece=view?.pieces[sq];
       const b=node("button","sq "+((row+col)%2?"dark":"light"));
       b.type="button";b.dataset.square=sq;b.setAttribute("role","gridcell");
       b.setAttribute("aria-label",sq+(piece?" "+(piece===piece.toUpperCase()?"white ":"black ")+({p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"}[piece.toLowerCase()]):" empty"));
       if(last.slice(0,2)===sq||last.slice(2,4)===sq)b.classList.add("last");
-      if(state?.check===sq)b.classList.add("checked");
+      if(view?.check===sq)b.classList.add("checked");
       if(selected===sq)b.classList.add("selected");
       const target=selected&&state?.legal.some(m=>m.from===selected&&m.to===sq);
       if(target)b.classList.add("target",...(piece?["capture"]:[]));
-      if(piece)b.append(node("span","piece "+(piece===piece.toUpperCase()?"white":"black"),symbols[piece.toLowerCase()]));
+      if(piece)b.append(makePiece(piece));
       if(col===0)b.append(node("span","coord rank",r));
       if(row===7)b.append(node("span","coord file",files[f]));
       b.addEventListener("click",()=>selectSquare(sq));
@@ -74,7 +85,7 @@ function showArrow(m){
   if(!canMove())return;
   arrow=m;drawArrow();
   const v=$("variation");v.hidden=false;text(v,m.line?"Possible continuation: "+m.line:"Legal move: "+m.san);
-  renderHints();
+  renderHints();renderFocus();
 }
 function renderHints(){
   const container=$("hints");container.replaceChildren();
@@ -98,8 +109,44 @@ function renderFeedback(){
   if(feedback.best?.line)c.append(node("p","muted","Suggested continuation from your previous position: "+feedback.best.line));
   if(feedback.alternatives?.length)c.append(node("p","muted","Other engine candidates: "+feedback.alternatives.map(m=>m.san+" ("+score(m)+")").join(" · ")));
 }
+function renderFocus(){
+  const view=reviewPosition||state, ply=view?.history.length||0;
+  let title="White to move", msg="Choose a move or tap Hint for a suggestion.";
+  if(reviewing){title="Loading position…";msg="Reviewing your game.";}
+  else if(busy){title="Coach is thinking…";msg="Stockfish is analyzing the position.";}
+  else if(reviewPosition){title="Move "+ply+" of "+state.history.length;msg=(view.san.at(-1)||"Starting position")+". Tap Forward to return to the live game.";}
+  else if(state?.result){title="Game over · "+state.result;msg=state.reason+(feedback?" · "+feedback.message:"");}
+  else if(arrow){title="Try "+arrow.san;msg=arrow.line?"Possible line: "+arrow.line:"Move your "+arrow.piece+" from "+arrow.from+" to "+arrow.to+".";}
+  else if(feedback){title=feedback.label+" · "+feedback.played.san;msg=feedback.message+(feedback.best&&feedback.best.uci!==feedback.played.uci?" Best: "+feedback.best.san+".":"")+" "+(state?.turn==="black"?"Black":"White")+" to move.";}
+  else if(state){title=(state.turn==="black"?"Black":"White")+" to move";}
+  text($("coach-title"),title);text($("coach-message"),msg);
+  $("focus-hint").disabled=!canMove();
+  $("focus-back").disabled=!state||busy||reviewing||ply<=0;
+  $("focus-forward").disabled=!state||busy||reviewing||!reviewPosition;
+}
+function setFocus(on){
+  focusMode=on;document.body.classList.toggle("focus-mode",on);
+  $("focus-toggle").setAttribute("aria-pressed",String(on));
+  text($("focus-toggle"),on?"✕ Exit training":"⛶ Training board");
+  try{localStorage.setItem("chess-academy-focus",on?"1":"0");}catch{}
+  renderFocus();
+}
+async function browsePly(delta){
+  if(!state||busy||reviewing)return;
+  const ply=(reviewPosition||state).history.length+delta;
+  if(ply<0||ply>state.history.length)return;
+  arrow=null;selected=null;$("variation").hidden=true;
+  if(ply===state.history.length){reviewPosition=null;render();return;}
+  reviewing=true;render();
+  try{
+    const r=await fetch("/api/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history:state.history.slice(0,ply)})});
+    const data=await r.json();if(!r.ok)throw Error(data.error||"Review failed.");
+    reviewPosition=data.position;
+  }catch(e){status(e.message,true);}
+  finally{reviewing=false;render();}
+}
 function render(){
-  drawBoard();renderHints();renderFeedback();
+  drawBoard();renderHints();renderFeedback();renderFocus();
   const label=$("eval-label"), top=hints[0];
   if(top&&settings.hints){
     const cp=state.turn==="white"?top.cp:-top.cp;
@@ -124,8 +171,8 @@ function render(){
   const scored=reviews.filter(r=>typeof r.loss==="number");text($("accuracy"),scored.length?(scored.reduce((n,r)=>n+r.loss,0)/scored.length/100).toFixed(2):"—");text($("best-count"),reviews.filter(r=>r.label==="Best move").length);text($("reviewed"),reviews.length);
 }
 async function requestGame(path,body,apply){
-  if(busy)return;
-  busy=true;selected=null;arrow=null;$("variation").hidden=true;$("retry").hidden=true;retryAction=null;
+  if(busy||reviewing)return;
+  reviewPosition=null;hintIndex=-1;busy=true;selected=null;arrow=null;$("variation").hidden=true;$("retry").hidden=true;retryAction=null;
   status(path==="/api/move"?"Reviewing your move and waiting for Stockfish…":"Preparing your position…");render();
   try{
     const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout?AbortSignal.timeout(25000):undefined});
@@ -147,7 +194,7 @@ $("new").onclick=()=>{
 $("undo").onclick=()=>{if(!state||busy)return;const history=state.history.slice(0,-(state.result&&state.history.length%2===(settings.color==="white"?1:0)?1:2));load(history,()=>{reviews=reviews.filter(r=>r.ply<=history.length);feedback=reviews.at(-1)||null;});};
 $("flip").onclick=()=>{flipped=!flipped;drawBoard();};
 $("retry").onclick=()=>retryAction?.();
-$("clear-arrow").onclick=()=>{arrow=null;$("variation").hidden=true;drawArrow();renderHints();};
+$("clear-arrow").onclick=()=>{arrow=null;hintIndex=-1;$("variation").hidden=true;drawArrow();renderHints();renderFocus();};
 $("hints-toggle").onchange=()=>{settings.hints=$("hints-toggle").checked;arrow=null;$("variation").hidden=true;if(state)load(state.history);};
 $("cancel-promotion").onclick=()=>$("promotion").close();
 $("pgn").onclick=()=>{
@@ -155,5 +202,11 @@ $("pgn").onclick=()=>{
   const result=state.result||"*",pgn='[Event "Chess Academy Practice"]\n[White "'+(settings.color==="white"?"Learner":"Stockfish")+'"]\n[Black "'+(settings.color==="black"?"Learner":"Stockfish")+'"]\n[Result "'+result+'"]\n\n'+moves.join(" ")+" "+result+"\n";
   const url=URL.createObjectURL(new Blob([pgn],{type:"application/x-chess-pgn"}));const a=document.createElement("a");a.href=url;a.download="chess-academy.pgn";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+$("focus-toggle").onclick=()=>setFocus(!focusMode);
+$("focus-back").onclick=()=>browsePly(-1);
+$("focus-forward").onclick=()=>browsePly(1);
+$("focus-flip").onclick=()=>$("flip").click();
+$("focus-hint").onclick=async()=>{if(!canMove())return;if(!settings.hints){settings.hints=true;$("hints-toggle").checked=true;await load(state.history);}if(canMove()&&hints.length){hintIndex=(hintIndex+1)%hints.length;showArrow(hints[hintIndex]);}};
+try{setFocus(localStorage.getItem("chess-academy-focus")==="1");}catch{}
 const previous=restore();$("color").value=settings.color;$("level").value=settings.level;$("hints-toggle").checked=settings.hints;
 render();load(previous);

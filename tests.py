@@ -33,6 +33,12 @@ class AcademyTests(unittest.TestCase):
         self.assertIn(data["feedback"]["label"],["Best move","Excellent","Good","Inaccuracy","Mistake","Blunder"])
         self.assertEqual(data["position"]["turn"],"white")
 
+    def test_review_does_not_play_bot(self):
+        r=self.client.post("/api/review",json={"history":["e2e4"]})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.get_json()["position"]["history"],["e2e4"])
+        self.assertEqual(r.get_json()["position"]["turn"],"black")
+
     def test_black_player(self):
         r=self.client.post("/api/position",json={"history":[],"color":"black","hints":False})
         self.assertEqual(r.status_code,200,r.get_data(as_text=True))

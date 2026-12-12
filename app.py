@@ -217,6 +217,11 @@ def home():
 def health():
     return (jsonify(status="ok"),200) if os.path.isfile(ENGINE) and os.access(ENGINE,os.X_OK) else (jsonify(status="engine missing"),503)
 
+@app.post("/api/review")
+def review_position():
+    data,board,human,level = input_data()
+    return jsonify(position=position(board))
+
 @app.post("/api/position")
 def get_position():
     data,board,human,level = input_data()

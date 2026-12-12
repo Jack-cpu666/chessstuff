@@ -31,3 +31,5 @@ Stockfish (GPL-3.0): https://stockfishchess.org/ and https://github.com/official
 python-chess (GPL-3.0+): https://github.com/niklasf/python-chess
 Flask and Gunicorn are installed from PyPI. Chess pieces are system Unicode glyphs.
 The Debian package supplies the Stockfish binary and its license notices; no third-party chess artwork is copied.
+
+Training board: select Training board in the header to enter a focused full-width lesson layout. The coach bubble shows hints and move feedback; Back/Forward inspect game history without changing the live game. Exit training restores the full dashboard.

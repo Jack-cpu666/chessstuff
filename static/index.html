@@ -4,16 +4,18 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101815"><meta name="description" content="Learn chess one move at a time with a friendly Stockfish coach.">
 <title>Chess Academy • Play & Learn</title>
-<link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js"></script>
+<link rel="stylesheet" href="/static/style.css?v=2">
+<script defer src="/static/app.js?v=2"></script>
 </head>
 <body>
-<header class="top"><div class="brand"><span class="brand-icon">♞</span><div><strong>CHESS ACADEMY</strong><small>PLAY · THINK · IMPROVE</small></div></div><span class="pill"><span class="dot"></span> Practice studio</span></header>
+<header class="top"><div class="brand"><span class="brand-icon">♞</span><div><strong>CHESS ACADEMY</strong><small>PLAY · THINK · IMPROVE</small></div></div><button id="focus-toggle" class="focus-toggle" aria-pressed="false">⛶ Training board</button></header>
 <main class="layout">
 <section class="game">
+<div class="focus-coach" aria-live="polite"><div class="coach-avatar"><svg viewBox="0 0 100 108" aria-hidden="true"><path d="M4 108V96Q5 80 30 75L40 68H60L70 75Q95 80 96 96V108" fill="#54736e"/><path d="M36 69L50 88 64 69 60 59H40Z" fill="#bc8863"/><path d="M31 74L42 91 50 84 58 91 69 74 62 70 50 82 38 70Z" fill="#f5eee4"/><path d="M24 37Q20 10 50 9Q82 9 76 40L72 57Q68 76 50 77Q32 76 28 57Z" fill="#d5a37d"/><path d="M25 44Q18 30 23 20L17 15Q38 0 64 8Q84 12 79 42L72 45 69 26Q49 34 31 23L29 44Z" fill="#634631"/><path d="M30 53Q34 60 41 61L50 58 59 61Q66 60 70 53L68 67Q60 79 50 79Q40 79 32 67Z" fill="#78533b"/><path d="M42 66Q50 70 58 66" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/><g stroke="#4a4039" stroke-width="2" fill="none"><rect x="30" y="38" width="17" height="12" rx="3"/><rect x="53" y="38" width="17" height="12" rx="3"/><path d="M47 43H53"/></g><circle cx="39" cy="44" r="2" fill="#342c27"/><circle cx="61" cy="44" r="2" fill="#342c27"/></svg></div><div class="coach-bubble"><strong id="coach-title">White to move</strong><p id="coach-message">Choose a move or ask for a hint.</p></div></div>
 <div class="player"><div class="avatar bot">♜</div><div><strong>Stockfish</strong><small id="bot-level">Starter · friendly practice</small></div><span id="bot-turn" class="turn">Waiting</span></div>
 <div class="board-shell"><div class="eval" aria-label="Position evaluation"><div id="eval-white"></div><span id="eval-label">0.0</span></div><div class="board-wrap"><div id="board" class="board" role="grid" aria-label="Chess board"></div><svg id="arrows" viewBox="0 0 800 800" aria-hidden="true"><defs><marker id="head" markerWidth="2.8" markerHeight="2.8" refX="2.1" refY="1.4" orient="auto"><path d="M0 0 L2.8 1.4 L0 2.8Z" fill="#e9d47e"/></marker></defs><g id="arrow-layer"></g></svg></div></div>
 <div class="player"><div class="avatar human">♙</div><div><strong>You</strong><small id="player-color">White · learner</small></div><span id="human-turn" class="turn active">Your move</span></div>
+<div class="focus-nav"><button id="focus-hint"><span>♧</span>Hint</button><button id="focus-back"><span>‹</span>Back</button><button id="focus-forward"><span>›</span>Forward</button><button id="focus-flip"><span>⇅</span>Flip</button></div>
 <div id="status" class="status" role="status" aria-live="polite">Starting Stockfish…</div>
 <div class="toolbar"><button id="undo">↶ Undo</button><button id="flip">⇅ Flip board</button><button id="retry" hidden>Retry</button><button id="pgn">↓ PGN</button></div>
 <section class="card feedback" aria-live="polite"><div class="eyebrow">MOVE REVIEW</div><div id="feedback-content"><h2>Every move is a lesson.</h2><p>Choose a piece, explore its legal moves and make your own decision. Your coach will explain how it compares with Stockfish's best move.</p></div></section>
