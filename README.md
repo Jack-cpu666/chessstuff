@@ -33,3 +33,5 @@ Flask and Gunicorn are installed from PyPI. Chess pieces are system Unicode glyp
 The Debian package supplies the Stockfish binary and its license notices; no third-party chess artwork is copied.
 
 Training board: select Training board in the header to enter a focused full-width lesson layout. The coach bubble shows hints and move feedback; Back/Forward inspect game history without changing the live game. Exit training restores the full dashboard.
+
+Performance: legal player moves are displayed optimistically on the client (including castling, promotion and en passant). The fast-turn endpoint returns the opponent reply without coaching calculations. Coaching and next hints load independently; stale hints are ignored. Stockfish analysis is cached for recently visited histories.

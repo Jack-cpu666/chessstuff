@@ -6,6 +6,7 @@ let state=null,hints=[],feedback=null,reviews=[],selected=null,arrow=null,flippe
 let settings={color:"white",level:"starter",hints:true};
 let promotionMoves=[];
 let focusMode=false, reviewPosition=null, reviewing=false, hintIndex=-1;
+let pendingView=null, coachEpoch=0, coachPending=0, gameEpoch=0;
 const pieceShapes={
  p:`<circle cx="50" cy="23" r="12"/><path d="M40 34Q33 40 40 45H44Q42 57 31 65L26 78H74L69 65Q58 57 56 45H60Q67 40 60 34Z"/>`,
  n:`<path d="M27 78Q25 62 40 52L47 44 35 48 27 43 19 44 15 37 31 21 40 9 47 18Q70 17 77 40Q82 57 72 78Z"/><path class="detail" d="M49 25Q66 32 65 47M25 36L29 34"/><circle class="detail-fill" cx="40" cy="29" r="2.5"/>`,
@@ -45,7 +46,7 @@ function drawArrow(){
 }
 function drawBoard(){
   const board=$("board");board.replaceChildren();
-  const view=reviewPosition||state;
+  const view=reviewPosition||pendingView||state;
   const last=view?.history.at(-1)||"";
   for(let row=0;row<8;row++){
     for(let col=0;col<8;col++){
@@ -113,10 +114,11 @@ function renderFocus(){
   const view=reviewPosition||state, ply=view?.history.length||0;
   let title="White to move", msg="Choose a move or tap Hint for a suggestion.";
   if(reviewing){title="Loading position…";msg="Reviewing your game.";}
-  else if(busy){title="Coach is thinking…";msg="Stockfish is analyzing the position.";}
+  else if(busy){title=pendingView?"Move played · "+pendingView.san.at(-1):"Stockfish is thinking…";msg=pendingView?"Your move is on the board. Waiting for the opponent.":"Preparing the position.";}
   else if(reviewPosition){title="Move "+ply+" of "+state.history.length;msg=(view.san.at(-1)||"Starting position")+". Tap Forward to return to the live game.";}
   else if(state?.result){title="Game over · "+state.result;msg=state.reason+(feedback?" · "+feedback.message:"");}
   else if(arrow){title="Try "+arrow.san;msg=arrow.line?"Possible line: "+arrow.line:"Move your "+arrow.piece+" from "+arrow.from+" to "+arrow.to+".";}
+  else if(coachPending){title=(state?.turn==="black"?"Black":"White")+" to move";msg="Your coach is reviewing the last move. You can keep playing.";} 
   else if(feedback){title=feedback.label+" · "+feedback.played.san;msg=feedback.message+(feedback.best&&feedback.best.uci!==feedback.played.uci?" Best: "+feedback.best.san+".":"")+" "+(state?.turn==="black"?"Black":"White")+" to move.";}
   else if(state){title=(state.turn==="black"?"Black":"White")+" to move";}
   text($("coach-title"),title);text($("coach-message"),msg);
@@ -172,7 +174,7 @@ function render(){
 }
 async function requestGame(path,body,apply){
   if(busy||reviewing)return;
-  reviewPosition=null;hintIndex=-1;busy=true;selected=null;arrow=null;$("variation").hidden=true;$("retry").hidden=true;retryAction=null;
+  gameEpoch++;coachEpoch++;coachPending=0;pendingView=null;reviewPosition=null;hintIndex=-1;busy=true;selected=null;arrow=null;$("variation").hidden=true;$("retry").hidden=true;retryAction=null;
   status(path==="/api/move"?"Reviewing your move and waiting for Stockfish…":"Preparing your position…");render();
   try{
     const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout?AbortSignal.timeout(25000):undefined});
@@ -184,7 +186,67 @@ async function requestGame(path,body,apply){
 }
 function payload(history){return {history,color:settings.color,level:settings.level,hints:settings.hints};}
 function load(history,apply=()=>{}){return requestGame("/api/position",payload(history),apply);}
-function play(m){if(!canMove())return;requestGame("/api/move",{...payload(state.history),move:m.uci},data=>{feedback={...data.feedback,ply:data.position.history.length};reviews.push(feedback);});}
+// The server's legal-move list authorizes this local visual preview.
+function previewMove(before,m){
+  const pieces={...before.pieces},p=pieces[m.from],color=p===p.toUpperCase()?"white":"black";
+  delete pieces[m.from];
+  if(p.toLowerCase()==="p" && m.from[0]!==m.to[0] && !pieces[m.to]){
+    delete pieces[m.to[0]+m.from[1]]; // en passant
+  }
+  if(p.toLowerCase()==="k" && Math.abs(files.indexOf(m.from[0])-files.indexOf(m.to[0]))===2){
+    const rank=m.from[1],short=m.to[0]==="g";
+    const rookFrom=(short?"h":"a")+rank,rookTo=(short?"f":"d")+rank;
+    pieces[rookTo]=pieces[rookFrom];delete pieces[rookFrom];
+  }
+  pieces[m.to]=m.promotion?(color==="white"?m.promotion.toUpperCase():m.promotion):p;
+  return {...before,pieces,history:[...before.history,m.uci],san:[...before.san,m.san],turn:color==="white"?"black":"white",legal:[],check:null};
+}
+async function jsonPost(path,body){
+  const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:typeof AbortSignal.timeout==="function"?AbortSignal.timeout(25000):undefined});
+  const data=await r.json();if(!r.ok)throw Error(data.error||"Request failed.");
+  return data;
+}
+async function backgroundCoach(before,m,after,epoch,sequence){
+  try{
+    const data=await jsonPost("/api/coach",{...payload(before.history),move:m.uci,after:after.history});
+    if(epoch!==gameEpoch)return;
+    const review={...data.feedback,ply:after.history.length};
+    if(!reviews.some(r=>r.ply===review.ply))reviews.push(review);
+    reviews.sort((a,b)=>a.ply-b.ply);
+    feedback=reviews.at(-1)||null;
+    if(sequence===coachEpoch && state?.history.join(" ")===after.history.join(" ") && settings.hints)hints=data.hints||[];
+    save();
+  }catch(e){
+    if(epoch===gameEpoch && sequence===coachEpoch && !busy)status("Move saved. Coach analysis unavailable; keep playing.",true);
+  }finally{
+    if(epoch===gameEpoch){
+      if(sequence===coachEpoch)coachPending=0;
+      if(!busy)render();
+    }
+  }
+}
+async function play(m){
+  if(!canMove())return;
+  const before=state,epoch=gameEpoch,sequence=++coachEpoch;
+  busy=true;coachPending=sequence;selected=null;arrow=null;hintIndex=-1;retryAction=null;
+  $("retry").hidden=true;$("variation").hidden=true;
+  pendingView=previewMove(before,m);
+  status("Move played · waiting for Stockfish…");
+  // Paint the player's move before starting any network work.
+  drawBoard();renderFocus();$("new").disabled=true;$("undo").disabled=true;
+  $("hints-toggle").disabled=true;
+  try{
+    const data=await jsonPost("/api/turn",{...payload(before.history),move:m.uci});
+    state=data.position;pendingView=null;hints=[];busy=false;save();
+    status(state.result?"Game over · "+state.result+" · "+state.reason:"Your turn · coach is analyzing.");
+    render();
+    void backgroundCoach(before,m,state,epoch,sequence);
+  }catch(e){
+    pendingView=null;busy=false;coachPending=0;
+    status("Move not confirmed. "+e.message,true);
+    retryAction=()=>play(m);$("retry").hidden=false;render();
+  }
+}
 $("new").onclick=()=>{
   if(busy)return;
   if(state?.history.length&&!confirm("Start a new game? Your current game will be replaced."))return;
@@ -195,7 +257,14 @@ $("undo").onclick=()=>{if(!state||busy)return;const history=state.history.slice(
 $("flip").onclick=()=>{flipped=!flipped;drawBoard();};
 $("retry").onclick=()=>retryAction?.();
 $("clear-arrow").onclick=()=>{arrow=null;hintIndex=-1;$("variation").hidden=true;drawArrow();renderHints();renderFocus();};
-$("hints-toggle").onchange=()=>{settings.hints=$("hints-toggle").checked;arrow=null;$("variation").hidden=true;if(state)load(state.history);};
+$("hints-toggle").onchange=async()=>{
+  settings.hints=$("hints-toggle").checked;arrow=null;$("variation").hidden=true;save();render();
+  if(settings.hints&&canMove()&&!hints.length&&!coachPending){
+    const key=state.history.join(" ");
+    try{const d=await jsonPost("/api/position",payload(state.history));if(canMove()&&state.history.join(" ")===key){hints=d.hints||[];render();}}
+    catch(e){status(e.message,true);}
+  }
+};
 $("cancel-promotion").onclick=()=>$("promotion").close();
 $("pgn").onclick=()=>{
   if(!state)return;const moves=[];for(let i=0;i<state.san.length;i+=2)moves.push((i/2+1)+". "+state.san.slice(i,i+2).join(" "));
@@ -206,7 +275,17 @@ $("focus-toggle").onclick=()=>setFocus(!focusMode);
 $("focus-back").onclick=()=>browsePly(-1);
 $("focus-forward").onclick=()=>browsePly(1);
 $("focus-flip").onclick=()=>$("flip").click();
-$("focus-hint").onclick=async()=>{if(!canMove())return;if(!settings.hints){settings.hints=true;$("hints-toggle").checked=true;await load(state.history);}if(canMove()&&hints.length){hintIndex=(hintIndex+1)%hints.length;showArrow(hints[hintIndex]);}};
+$("focus-hint").onclick=async()=>{
+  if(!canMove())return;
+  if(!settings.hints){settings.hints=true;$("hints-toggle").checked=true;}
+  if(!hints.length){
+    if(coachPending){text($("coach-message"),"The coach is preparing hints. You can still make a move.");return;}
+    const key=state.history.join(" ");
+    try{const data=await jsonPost("/api/position",payload(state.history));if(canMove()&&state.history.join(" ")===key){hints=data.hints||[];renderHints();}}
+    catch(e){status(e.message,true);}
+  }
+  if(canMove()&&hints.length){hintIndex=(hintIndex+1)%hints.length;showArrow(hints[hintIndex]);}
+};
 try{setFocus(localStorage.getItem("chess-academy-focus")==="1");}catch{}
 const previous=restore();$("color").value=settings.color;$("level").value=settings.level;$("hints-toggle").checked=settings.hints;
 render();load(previous);

@@ -39,6 +39,20 @@ class AcademyTests(unittest.TestCase):
         self.assertEqual(r.get_json()["position"]["history"],["e2e4"])
         self.assertEqual(r.get_json()["position"]["turn"],"black")
 
+    def test_fast_turn_and_coach(self):
+        body={"history":[],"move":"e2e4","color":"white","level":"starter"}
+        r=self.client.post("/api/turn",json=body)
+        self.assertEqual(r.status_code,200,r.get_data(as_text=True))
+        after=r.get_json()["position"]["history"]
+        self.assertEqual(after[0],"e2e4")
+        self.assertEqual(len(after),2)
+        self.assertNotIn("feedback",r.get_json())
+        c=self.client.post("/api/coach",json={**body,"after":after})
+        self.assertEqual(c.status_code,200,c.get_data(as_text=True))
+        self.assertEqual(c.get_json()["feedback"]["played"]["uci"],"e2e4")
+        self.assertEqual(self.client.post("/api/turn",json={**body,"move":"e2e5"}).status_code,400)
+        self.assertEqual(self.client.post("/api/coach",json={**body,"after":["d2d4","d7d5"]}).status_code,400)
+
     def test_black_player(self):
         r=self.client.post("/api/position",json={"history":[],"color":"black","hints":False})
         self.assertEqual(r.status_code,200,r.get_data(as_text=True))

@@ -2,6 +2,7 @@ import os
 import random
 import shutil
 import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 
 import chess
@@ -12,6 +13,9 @@ app = Flask(__name__, static_folder="static")
 app.config["MAX_CONTENT_LENGTH"] = 32768
 ENGINE = os.environ.get("STOCKFISH_PATH") or shutil.which("stockfish") or "/usr/games/stockfish"
 SLOTS = threading.BoundedSemaphore(2)
+ANALYSIS_CACHE = OrderedDict()
+CACHE_LOCK = threading.Lock()
+CACHE_LIMIT = 128
 LEVELS = {"starter": (0, 3), "beginner": (2, 5), "improving": (5, 8), "challenge": (9, 10)}
 PIECES = {"p":"pawn","n":"knight","b":"bishop","r":"rook","q":"queen","k":"king"}
 BOOK = {
@@ -124,9 +128,21 @@ def line_details(board, info):
 def analyze(engine, board):
     if board.is_game_over(claim_draw=True):
         return []
-    infos = engine.analyse(board, chess.engine.Limit(time=0.45, depth=14),
+    key = tuple(m.uci() for m in board.move_stack)
+    with CACHE_LOCK:
+        if key in ANALYSIS_CACHE:
+            ANALYSIS_CACHE.move_to_end(key)
+            return ANALYSIS_CACHE[key]
+    infos = engine.analyse(board, chess.engine.Limit(time=0.35, depth=14),
                            multipv=min(3,board.legal_moves.count()), options={"Skill Level":20})
-    return [line for info in infos if (line := line_details(board,info)) is not None]
+    lines = [line for info in infos if (line := line_details(board,info)) is not None]
+    if lines:
+        with CACHE_LOCK:
+            ANALYSIS_CACHE[key] = lines
+            ANALYSIS_CACHE.move_to_end(key)
+            while len(ANALYSIS_CACHE) > CACHE_LIMIT:
+                ANALYSIS_CACHE.popitem(last=False)
+    return lines
 
 def idea(board, move):
     name = PIECES[board.piece_at(move.from_square).symbol().lower()]
@@ -232,6 +248,44 @@ def get_position():
         if data.get("hints",True):
             lines=analyze(engine,board)
     return jsonify(position=position(board),hints=lines)
+
+def validate_human_move(data, board, human):
+    if board.is_game_over(claim_draw=True) or board.turn != (human=="white"):
+        raise ValueError("It is not your turn.")
+    uci = data.get("move")
+    if not isinstance(uci, str) or len(uci) not in (4,5):
+        raise ValueError("Select a legal move.")
+    move = chess.Move.from_uci(uci)
+    if move not in board.legal_moves:
+        raise ValueError("That move is not legal.")
+    return move
+
+@app.post("/api/turn")
+def fast_turn():
+    data,board,human,level = input_data()
+    board.push(validate_human_move(data,board,human))
+    if not board.is_game_over(claim_draw=True):
+        with engine_session() as engine:
+            board.push(bot_move(engine,board,level))
+    return jsonify(position=position(board))
+
+@app.post("/api/coach")
+def coach():
+    data,board,human,level = input_data()
+    move = validate_human_move(data,board,human)
+    # Accept only a validated continuation of this exact move, never a client score.
+    after = replay(data.get("after",[]))
+    before = [m.uci() for m in board.move_stack]
+    actual = [m.uci() for m in after.move_stack]
+    if actual[:len(before)+1] != before+[move.uci()] or len(actual) not in (len(before)+1,len(before)+2):
+        raise ValueError("Invalid coaching continuation.")
+    if not after.is_game_over(claim_draw=True) and after.turn != (human=="white"):
+        raise ValueError("Incomplete coaching continuation.")
+    with engine_session() as engine:
+        lines = analyze(engine,board)
+        feedback = grade(engine,board,move,lines)
+        hints = analyze(engine,after) if data.get("hints",True) else []
+    return jsonify(feedback=feedback,hints=hints)
 
 @app.post("/api/move")
 def play():
