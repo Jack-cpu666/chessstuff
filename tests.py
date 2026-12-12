@@ -53,6 +53,15 @@ class AcademyTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/turn",json={**body,"move":"e2e5"}).status_code,400)
         self.assertEqual(self.client.post("/api/coach",json={**body,"after":["d2d4","d7d5"]}).status_code,400)
 
+    def test_move_explanation_and_line(self):
+        r=self.client.post("/api/inspect",json={"history":[],"move":"e2e4"})
+        self.assertEqual(r.status_code,200,r.get_data(as_text=True))
+        line=r.get_json()["line"]
+        self.assertEqual(line["steps"][0]["uci"],"e2e4")
+        self.assertTrue(line["steps"][0]["explanation"])
+        self.assertIn("e4",line["explanation"])
+        self.assertEqual(self.client.post("/api/inspect",json={"history":[],"move":"e2e5"}).status_code,400)
+
     def test_black_player(self):
         r=self.client.post("/api/position",json={"history":[],"color":"black","hints":False})
         self.assertEqual(r.status_code,200,r.get_data(as_text=True))

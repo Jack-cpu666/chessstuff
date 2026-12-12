@@ -109,21 +109,83 @@ def position(board):
 def score_value(info, color):
     return info["score"].pov(color).score(mate_score=10000)
 
+VALUES = {chess.PAWN:1,chess.KNIGHT:3,chess.BISHOP:3,chess.ROOK:5,chess.QUEEN:9,chess.KING:100}
+CENTER = [chess.D4,chess.E4,chess.D5,chess.E5]
+
+def describe_move(board, move):
+    color = board.turn
+    piece = board.piece_at(move.from_square)
+    name = PIECES[piece.symbol().lower()]
+    dest = chess.square_name(move.to_square)
+    san = board.san(move)
+    victim = board.piece_at(move.to_square)
+    after = board.copy(stack=False)
+    after.push(move)
+    notes, marks = [], []
+    if after.is_checkmate():
+        notes.append("This delivers checkmate. The king has no legal escape.")
+    elif after.is_check():
+        notes.append("This checks the king, so the opponent must respond.")
+    if board.is_castling(move):
+        notes.append("Castling moves your king away from the center and activates a rook.")
+    if victim or board.is_en_passant(move):
+        captured = PIECES[victim.symbol().lower()] if victim else "pawn"
+        notes.append("You capture the "+captured+" on "+dest+("." if victim else " by en passant."))
+    if move.promotion:
+        notes.append("Your pawn promotes to a "+chess.piece_name(move.promotion)+".")
+    attackers = []
+    for sq in after.attacks(move.to_square):
+        target = after.piece_at(sq)
+        if target and target.color != color:
+            attackers.append((VALUES[target.piece_type],sq,target))
+    attackers.sort(key=lambda x:x[0],reverse=True)
+    for _,sq,target in attackers[:3]:
+        if target.piece_type == chess.KING:
+            continue
+        marks.append({"square":chess.square_name(sq),"kind":"attack"})
+    important = [x for x in attackers if x[0]>=3]
+    if len(important)>=2:
+        notes.append("This attacks multiple valuable pieces: "+", ".join(chess.piece_name(t.piece_type)+" on "+chess.square_name(sq) for _,sq,t in important[:3])+". Check for a fork.")
+    elif attackers:
+        targets = [chess.piece_name(t.piece_type)+" on "+chess.square_name(sq) for _,sq,t in attackers if t.piece_type!=chess.KING]
+        if targets:
+            notes.append("From "+dest+", your "+name+" attacks "+", ".join(targets[:3])+".")
+    recaptures = [m for m in after.legal_moves if m.to_square==move.to_square and after.is_capture(m)]
+    if recaptures:
+        cheapest = min(recaptures,key=lambda m:VALUES[after.piece_at(m.from_square).piece_type])
+        notes.append("Watch out: the opponent can capture this piece with "+after.san(cheapest)+".")
+        marks.append({"square":dest,"kind":"danger"})
+    friends = [sq for sq in after.attacks(move.to_square) if (t:=after.piece_at(sq)) and t.color==color]
+    if friends and len(notes)<3:
+        notes.append("It also protects "+", ".join(chess.piece_name(after.piece_at(sq).piece_type)+" on "+chess.square_name(sq) for sq in friends[:2])+".")
+    controlled = [chess.square_name(sq) for sq in CENTER if sq in after.attacks(move.to_square) or sq==move.to_square]
+    if controlled and len(notes)<3:
+        notes.append("It influences the center at "+", ".join(controlled)+".")
+    if piece.piece_type in (chess.KNIGHT,chess.BISHOP) and chess.square_rank(move.from_square)==(0 if color else 7):
+        notes.append("It develops a minor piece off the back rank.")
+    if not notes:
+        notes.append("Your "+name+" moves to "+dest+", where it controls "+str(len(after.attacks(move.to_square)))+" squares.")
+    return {"text":" ".join(notes[:4]),"marks":marks,"san":san}
+
 def line_details(board, info):
     pv = info.get("pv", [])
     if not pv:
         return None
     move = pv[0]
     temp = board.copy()
-    san_line = []
+    san_line, steps = [], []
     for item in pv[:6]:
         if item not in temp.legal_moves:
             break
-        san_line.append(temp.san(item))
+        details = move_details(temp,item)
+        lesson = describe_move(temp,item)
+        san_line.append(details["san"])
+        steps.append({**details,"explanation":lesson["text"],"marks":lesson["marks"]})
         temp.push(item)
     score = info["score"].pov(board.turn)
     return {**move_details(board,move), "cp":score.score(mate_score=10000),
-            "mate":score.mate(), "line":" ".join(san_line), "depth":info.get("depth",0)}
+            "mate":score.mate(), "line":" ".join(san_line), "depth":info.get("depth",0),
+            "explanation":steps[0]["explanation"],"marks":steps[0]["marks"],"steps":steps}
 
 def analyze(engine, board):
     if board.is_game_over(claim_draw=True):
@@ -183,11 +245,20 @@ def grade(engine, board, move, lines):
     elif loss<=250: label="Mistake"
     else: label="Blunder"
     recommended = chess.Move.from_uci(best["uci"])
-    msg = idea(board,move) if label in ("Best move","Excellent","Good") else "Consider "+best["san"]+" instead. "+idea(board,recommended)
+    played_lesson = describe_move(board,move)
+    actual_line = next((l for l in lines if l["uci"]==move.uci()),None)
+    if actual_line is None and move.uci()!=best["uci"]:
+        actual_line = line_details(board,info)
+    msg = played_lesson["text"]
+    if actual_line and len(actual_line.get("steps",[]))>1:
+        reply=actual_line["steps"][1]
+        msg += " A possible reply is "+reply["san"]+". "+reply["explanation"].replace("Your ","Their ").replace("You capture","They capture")
+    if label not in ("Best move","Excellent","Good"):
+        msg += " Instead, consider "+best["san"]+". "+best["explanation"]
     if label=="Best move": msg="You found Stockfish's top choice! "+msg
     if played["san"] in opening(board)["moves"]:
         msg += " Your move is also in the curated opening guide."
-    return {"label":label,"played":played,"best":best,"loss":loss,"message":msg,"alternatives":lines}
+    return {"label":label,"played":played,"best":best,"loss":loss,"message":msg,"alternatives":lines,"played_line":actual_line,"before":[m.uci() for m in board.move_stack]}
 
 def bot_move(engine, board, level):
     skill, depth = LEVELS[level]
@@ -232,6 +303,15 @@ def home():
 @app.get("/health")
 def health():
     return (jsonify(status="ok"),200) if os.path.isfile(ENGINE) and os.access(ENGINE,os.X_OK) else (jsonify(status="engine missing"),503)
+
+@app.post("/api/inspect")
+def inspect_move():
+    data,board,human,level=input_data()
+    move=validate_human_move(data,board,human)
+    with engine_session() as engine:
+        info=engine.analyse(board,chess.engine.Limit(time=0.30,depth=14),root_moves=[move],options={"Skill Level":20})
+        line=line_details(board,info)
+    return jsonify(line=line)
 
 @app.post("/api/review")
 def review_position():

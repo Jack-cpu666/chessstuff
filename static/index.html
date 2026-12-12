@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101815"><meta name="description" content="Learn chess one move at a time with a friendly Stockfish coach.">
 <title>Chess Academy • Play & Learn</title>
-<link rel="stylesheet" href="/static/style.css?v=2">
-<script defer src="/static/app.js?v=3"></script>
+<link rel="stylesheet" href="/static/style.css?v=4">
+<script defer src="/static/app.js?v=4"></script>
 </head>
 <body>
 <header class="top"><div class="brand"><span class="brand-icon">♞</span><div><strong>CHESS ACADEMY</strong><small>PLAY · THINK · IMPROVE</small></div></div><button id="focus-toggle" class="focus-toggle" aria-pressed="false">⛶ Training board</button></header>
@@ -15,7 +15,7 @@
 <div class="player"><div class="avatar bot">♜</div><div><strong>Stockfish</strong><small id="bot-level">Starter · friendly practice</small></div><span id="bot-turn" class="turn">Waiting</span></div>
 <div class="board-shell"><div class="eval" aria-label="Position evaluation"><div id="eval-white"></div><span id="eval-label">0.0</span></div><div class="board-wrap"><div id="board" class="board" role="grid" aria-label="Chess board"></div><svg id="arrows" viewBox="0 0 800 800" aria-hidden="true"><defs><marker id="head" markerWidth="2.8" markerHeight="2.8" refX="2.1" refY="1.4" orient="auto"><path d="M0 0 L2.8 1.4 L0 2.8Z" fill="#e9d47e"/></marker></defs><g id="arrow-layer"></g></svg></div></div>
 <div class="player"><div class="avatar human">♙</div><div><strong>You</strong><small id="player-color">White · learner</small></div><span id="human-turn" class="turn active">Your move</span></div>
-<div class="focus-nav"><button id="focus-hint"><span>♧</span>Hint</button><button id="focus-back"><span>‹</span>Back</button><button id="focus-forward"><span>›</span>Forward</button><button id="focus-flip"><span>⇅</span>Flip</button></div>
+<section id="live-lesson" class="live-lesson" aria-live="polite"><div class="lesson-top"><strong>LIVE COACH</strong><div class="audio-controls"><button id="coach-enabled" aria-pressed="true">Coach on</button><button id="sound-enabled" aria-pressed="true">Sound on</button><button id="voice-enabled" aria-pressed="false">Voice off</button></div></div><p id="lesson-summary">Select a piece to explore its moves, or choose an engine recommendation.</p><div id="lesson-options" class="lesson-options"></div><div id="lesson-line" hidden><div class="line-head"><strong id="line-title">Move preview</strong><button id="line-close">Return to game</button></div><p id="line-explanation"></p><div id="line-moves" class="line-moves"></div><div class="line-controls"><button id="line-prev">‹ Previous</button><button id="line-next">Next ›</button><button id="line-speak">🔊 Explain</button></div></div></section><div class="focus-nav"><button id="focus-hint"><span>♧</span>Hint</button><button id="focus-back"><span>‹</span>Back</button><button id="focus-forward"><span>›</span>Forward</button><button id="focus-flip"><span>⇅</span>Flip</button></div>
 <div id="status" class="status" role="status" aria-live="polite">Starting Stockfish…</div>
 <div class="toolbar"><button id="undo">↶ Undo</button><button id="flip">⇅ Flip board</button><button id="retry" hidden>Retry</button><button id="pgn">↓ PGN</button></div>
 <section class="card feedback" aria-live="polite"><div class="eyebrow">MOVE REVIEW</div><div id="feedback-content"><h2>Every move is a lesson.</h2><p>Choose a piece, explore its legal moves and make your own decision. Your coach will explain how it compares with Stockfish's best move.</p></div></section>

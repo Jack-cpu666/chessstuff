@@ -19,3 +19,12 @@ body.focus-mode{background:#282624;--bg:#282624;--panel:#302e2b;color:#eee}
 .focus-mode .status{border:0;border-radius:0;background:transparent;text-align:center;font-size:12px;padding:8px 12px;color:#aaa7a2;min-height:0}
 .focus-mode .status.error{color:#ffb7a5}.focus-mode .sq{font-size:inherit}
 @media(max-width:790px){.focus-mode .layout{max-width:100%;min-width:0}.focus-mode .top{padding:10px 12px}.focus-mode .focus-coach{min-height:110px;padding:10px 12px 14px}.coach-avatar{width:65px;flex-basis:65px}.focus-toggle{font-size:12px;padding:8px}.focus-mode .focus-nav{margin-top:15px}}
+
+/* Live teaching, audio controls and animated move visualizations */
+.live-lesson{background:#202e25;border:1px solid #3e5240;border-radius:12px;padding:13px;min-width:0}
+.lesson-top{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}.lesson-top>strong{font-size:11px;letter-spacing:.13em;color:#c0e285}
+.audio-controls{display:flex;gap:5px;flex-wrap:wrap}.audio-controls button{font-size:11px;min-height:32px;padding:5px 8px;border-radius:7px}.audio-controls button[aria-pressed=true]{color:#d8efaa;background:#394e2d;border-color:#69854c}
+#lesson-summary{font-size:13px;line-height:1.45;color:#e2e5d9;margin:9px 0}.lesson-options,.line-moves,.line-controls{display:flex;flex-wrap:wrap;gap:6px}.lesson-choice,.line-step,.line-controls button,.line-head button{font-size:12px;padding:7px 9px;min-height:35px}.lesson-choice{border-color:#607c45}.line-step.current{border-color:#e9d47e;color:#e9d47e}
+#line-lesson,#lesson-line{border-top:1px solid #4a5e47;margin-top:10px;padding-top:10px}.line-head{display:flex;justify-content:space-between;align-items:center;gap:7px}.line-head strong{font-size:15px}#line-explanation{color:#ecede3}.line-controls{margin-top:9px}
+.sq.coach-attack:before,.sq.coach-danger:before{content:"";position:absolute;inset:5%;border:3px solid #e7c24a;border-radius:8px;z-index:1;pointer-events:none}.sq.coach-danger:before{border-color:#e56b5b;background:#e56b5b26}.moving-square{z-index:5}.focus-mode .live-lesson{border-radius:0;border-left:0;border-right:0;background:#33312d;padding:12px}.focus-mode .coach-bubble p{max-height:112px;overflow:auto}.focus-mode .focus-nav{margin-top:5px}
+@media(max-width:790px){.audio-controls button{min-height:38px}.lesson-choice,.line-step,.line-controls button{min-height:40px}.focus-mode .live-lesson{margin-bottom:2px}}
