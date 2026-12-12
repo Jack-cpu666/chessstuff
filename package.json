@@ -1,9 +1,0 @@
-{
-  "name": "knightshift-local",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "description": "Offline chess opponent and local screen-board reader",
-  "scripts": { "start": "node server.mjs --open", "serve": "node server.mjs", "test": "node --test" },
-  "engines": { "node": ">=20" }
-}

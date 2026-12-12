@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: chess-academy
+    runtime: docker
+    plan: free
+    branch: chess-academy
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
